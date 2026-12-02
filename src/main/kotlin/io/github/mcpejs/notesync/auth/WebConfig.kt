@@ -13,7 +13,7 @@ class WebConfig(
     override fun addInterceptors(registry: InterceptorRegistry) {
         registry.addInterceptor(authInterceptor)
             .addPathPatterns("/**")
-            .excludePathPatterns("/auth/**")
+            .excludePathPatterns("/auth/**", "/actuator/health")
         registry.addInterceptor(bodySizeInterceptor)
             .addPathPatterns("/documents/*/versions")
     }

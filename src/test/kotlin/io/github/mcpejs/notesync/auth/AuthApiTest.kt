@@ -71,4 +71,13 @@ class AuthApiTest {
         }
 
     }
+
+    @Test
+    fun actuatorHealthIsAccessibleWithoutToken() {
+        mockMvc.get("/actuator/health")
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.status") { value("UP") }
+            }
+    }
 }
