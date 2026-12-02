@@ -1,12 +1,19 @@
 package io.github.mcpejs.notesync.document
 
+import io.github.mcpejs.notesync.common.CursorPageResponse
+import io.github.mcpejs.notesync.common.InvalidQueryParamException
+import io.github.mcpejs.notesync.common.normalizePageSize
 import io.github.mcpejs.notesync.user.User
 import io.github.mcpejs.notesync.user.UserService
+import org.springframework.data.domain.PageRequest
 import org.springframework.data.repository.findByIdOrNull
 
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.io.ByteArrayOutputStream
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.HexFormat
 
 @Service
@@ -39,9 +46,16 @@ class DocumentService(
         originalDocument.currentVersionId,
     )
 
-    fun create(userId: Long, title: String?): Document {
+    private fun nowSeconds(): LocalDateTime = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS)
+
+    fun create(userId: Long, title: String?, now: LocalDateTime = nowSeconds()): Document {
         val user = userService.findById(userId)
-        val document = Document(if(title.isNullOrBlank()) DEFAULT_TITLE else title, user)
+        val document = Document(
+            if (title.isNullOrBlank()) DEFAULT_TITLE else title,
+            user,
+            createdAt = now,
+            updatedAt = now,
+        )
         return documentRepository.save(document)
     }
 
@@ -57,6 +71,88 @@ class DocumentService(
         userService.findById(userId)
         val documents = documentRepository.findByUserId(userId)
         return documents
+    }
+
+    @Transactional(readOnly = true)
+    fun findPageByUserId(
+        userId: Long,
+        query: String? = null,
+        cursor: String? = null,
+        size: Int? = null,
+    ): CursorPageResponse<DocumentSummary> {
+        val pageSize = normalizePageSize(size)
+        val pageable = PageRequest.of(0, pageSize + 1)
+        val trimmedQuery = query?.trim()?.takeIf { it.isNotEmpty() }
+        val parsedCursor = cursor?.let { parseDocumentCursor(it) }
+
+        val rows = when {
+            trimmedQuery == null && parsedCursor == null ->
+                documentRepository.findFirstPage(userId, pageable)
+            trimmedQuery == null && parsedCursor != null ->
+                documentRepository.findNextPage(userId, parsedCursor.first, parsedCursor.second, pageable)
+            trimmedQuery != null && parsedCursor == null ->
+                documentRepository.searchFirstPage(userId, toLikePattern(trimmedQuery), pageable)
+            else ->
+                documentRepository.searchNextPage(
+                    userId,
+                    toLikePattern(trimmedQuery!!),
+                    parsedCursor!!.first,
+                    parsedCursor.second,
+                    pageable,
+                )
+        }
+
+        return CursorPageResponse.of(rows, pageSize) { formatDocumentCursor(it.updatedAt, it.id) }
+    }
+
+    @Transactional(readOnly = true)
+    fun findVersions(
+        documentId: Long,
+        requesterId: Long,
+        cursor: String? = null,
+        size: Int? = null,
+    ): CursorPageResponse<VersionResponse> {
+        findById(documentId, requesterId)
+        val pageSize = normalizePageSize(size)
+        val pageable = PageRequest.of(0, pageSize + 1)
+        val beforeNum = cursor?.let { parseVersionCursor(it) }
+
+        val versions = if (beforeNum == null) {
+            documentVersionRepository.findByDocumentIdOrderByNumDesc(documentId, pageable)
+        } else {
+            documentVersionRepository.findByDocumentIdAndNumLessThanOrderByNumDesc(documentId, beforeNum, pageable)
+        }
+
+        val responses = versions.map { VersionResponse(it.id!!, documentId, it.num, it.createdAt) }
+        return CursorPageResponse.of(responses, pageSize) { it.num.toString() }
+    }
+
+    private fun formatDocumentCursor(updatedAt: LocalDateTime, id: Long): String =
+        "${updatedAt.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)}_$id"
+
+    private fun parseDocumentCursor(cursor: String): Pair<LocalDateTime, Long> {
+        val sep = cursor.lastIndexOf('_')
+        if (sep <= 0 || sep == cursor.lastIndex) {
+            throw InvalidQueryParamException("cursor 형식이 올바르지 않습니다")
+        }
+        val updatedAt = runCatching {
+            LocalDateTime.parse(cursor.substring(0, sep), DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+        }.getOrElse { throw InvalidQueryParamException("cursor 형식이 올바르지 않습니다") }
+        val id = cursor.substring(sep + 1).toLongOrNull()
+            ?: throw InvalidQueryParamException("cursor 형식이 올바르지 않습니다")
+        return updatedAt to id
+    }
+
+    private fun parseVersionCursor(cursor: String): Int =
+        cursor.toIntOrNull()?.takeIf { it > 0 }
+            ?: throw InvalidQueryParamException("cursor 형식이 올바르지 않습니다")
+
+    private fun toLikePattern(keyword: String): String {
+        val escaped = keyword
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        return "%$escaped%"
     }
 
     fun findVersionContent(documentId: Long, versionId: Long, requesterId: Long): ByteArray {
@@ -91,8 +187,10 @@ class DocumentService(
         val latestVersionNum = documentVersionRepository.findTopByDocumentIdOrderByNumDesc(documentId)?.num ?: 0
         val nextVersionNum = latestVersionNum + 1
 
-        val documentVersion = documentVersionRepository.save(DocumentVersion(document, nextVersionNum, requestId))
+        val now = nowSeconds()
+        val documentVersion = documentVersionRepository.save(DocumentVersion(document, nextVersionNum, requestId, now))
         document.currentVersionId = documentVersion.id
+        document.updatedAt = now
         saveVersionChunks(documentVersion, document.user, chunks)
         return documentVersion
     }
@@ -109,11 +207,13 @@ class DocumentService(
             return conflictCopyOf(existCopyVersion, originalDocument)
         }
 
+        val now = nowSeconds()
         val copyTitle= originalDocument.title.take(100-DEFAULT_COPY_TITLE_SUFFIX.length) + DEFAULT_COPY_TITLE_SUFFIX
-        val copyDocument=create(requesterId, copyTitle)
+        val copyDocument=create(requesterId, copyTitle, now)
 
-        val copyDocumentVersion = documentVersionRepository.save(DocumentVersion(copyDocument, 1, requestId))
+        val copyDocumentVersion = documentVersionRepository.save(DocumentVersion(copyDocument, 1, requestId, now))
         copyDocument.currentVersionId = copyDocumentVersion.id
+        copyDocument.updatedAt = now
         saveVersionChunks(copyDocumentVersion, copyDocument.user, chunks)
         return ConflictCopyCreatedException(copyDocument.id!!, copyTitle, copyDocumentVersion.id!!, originalDocument.currentVersionId)
     }

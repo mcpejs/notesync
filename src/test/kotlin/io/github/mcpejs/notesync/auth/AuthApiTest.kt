@@ -66,7 +66,8 @@ class AuthApiTest {
             header("Authorization", "Bearer $token")
         }.andExpect {
             status { isOk() }
-            jsonPath("$") { isEmpty() }
+            jsonPath("$.items") { isEmpty() }
+            jsonPath("$.hasNext") { value(false) }
         }
 
     }

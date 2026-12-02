@@ -586,4 +586,15 @@ class SyncTest {
         assertEquals(before, loadState(folder))
         assertEquals(files, fileCount())
     }
+
+    @Test
+    fun pullFollowsCursorAcrossMultiplePages() {
+        server.maxPageSize = 2
+        repeat(5) { idx -> server.document("문서$idx", "내용$idx") }
+
+        assertTrue(sync().pull())
+
+        assertEquals(5L, fileCount())
+        repeat(5) { idx -> assertEquals("내용$idx", read("문서$idx.md")) }
+    }
 }

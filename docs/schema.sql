@@ -15,8 +15,10 @@ CREATE TABLE documents (
     title VARCHAR(100) NOT NULL,
     current_version_id BIGINT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     lock_version BIGINT NOT NULL DEFAULT 0,
-    CONSTRAINT fk_documents_users FOREIGN KEY (user_id) REFERENCES users(id)
+    CONSTRAINT fk_documents_users FOREIGN KEY (user_id) REFERENCES users(id),
+    INDEX idx_documents_user_updated_id (user_id, updated_at DESC, id DESC)
 );
 
 CREATE TABLE versions (

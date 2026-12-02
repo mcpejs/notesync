@@ -26,6 +26,7 @@ class FakeServer : AutoCloseable {
     var failingBody: Map<String, Any?> = mapOf("code" to "BODY_TOO_LARGE", "limit" to 1_048_576, "actual" to 1_153_434)
     // 409를 돌려주기 직전에 부른다. 응답과 다음 요청 사이에 다른 기기가 사본을 고친 상황을 만든다
     var onConflict: (FakeDocument) -> Unit = {}
+    var maxPageSize: Int = 100
     val baseUrl: String
 
     init {
@@ -62,7 +63,7 @@ class FakeServer : AutoCloseable {
                 val body = json.readValue<Map<String, Any?>>(exchange.requestBody.readAllBytes())
                 respond(exchange, 201, info(create(body["title"] as String)))
             }
-            parts.size == 1 -> respond(exchange, 200, documents.values.map { info(it) })
+            parts.size == 1 -> respond(exchange, 200, listPage(exchange))
             document == null -> respond(exchange, 404, mapOf("code" to "DOCUMENT_NOT_FOUND"))
             parts.size == 2 -> respond(exchange, 200, info(document))
             isPost -> save(exchange, document)
@@ -102,6 +103,29 @@ class FakeServer : AutoCloseable {
         "conflictCopyTitle" to documents.getValue(copyId).title,
         "conflictCopyVersionId" to copyVersionId,
     )
+
+    private fun listPage(exchange: HttpExchange): Map<String, Any?> {
+        val params = (exchange.requestURI.rawQuery ?: "")
+            .split("&")
+            .filter { it.isNotBlank() }
+            .associate {
+                val eq = it.indexOf('=')
+                if (eq < 0) it to "" else it.substring(0, eq) to it.substring(eq + 1)
+            }
+        val requestedSize = params["size"]?.toIntOrNull() ?: 20
+        val pageSize = minOf(requestedSize, maxPageSize)
+        val startIndex = params["cursor"]?.toIntOrNull() ?: 0
+        val all = documents.values.toList()
+        val slice = all.drop(startIndex).take(pageSize + 1)
+        val hasNext = slice.size > pageSize
+        val items = if (hasNext) slice.dropLast(1) else slice
+        val nextCursor = if (hasNext) (startIndex + pageSize).toString() else null
+        return mapOf(
+            "items" to items.map { info(it) },
+            "nextCursor" to nextCursor,
+            "hasNext" to hasNext,
+        )
+    }
 
     private fun info(document: FakeDocument) =
         mapOf("id" to document.id, "title" to document.title, "currentVersionId" to document.current)

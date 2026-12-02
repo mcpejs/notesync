@@ -2,6 +2,7 @@ package io.github.mcpejs.notesync.document
 
 import jakarta.persistence.*
 import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
 
 @Entity
 @Table(name = "versions")
@@ -14,8 +15,8 @@ class DocumentVersion(
 
     val clientRequestId: String,
 
-    @Column(insertable = false, updatable = false)
-    val createdAt: LocalDateTime? = null,
+    @Column(nullable = false, updatable = false)
+    val createdAt: LocalDateTime = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS),
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

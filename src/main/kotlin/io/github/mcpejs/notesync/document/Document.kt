@@ -4,6 +4,7 @@ import io.github.mcpejs.notesync.user.User
 
 import jakarta.persistence.*
 import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
 
 @Entity
 @Table(name = "documents")
@@ -19,8 +20,11 @@ class Document(
     @Version
     var lockVersion: Long = 0,
 
-    @Column(insertable = false, updatable = false)
-    val createdAt: LocalDateTime? = null,
+    @Column(nullable = false, updatable = false)
+    val createdAt: LocalDateTime = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS),
+
+    @Column(nullable = false)
+    var updatedAt: LocalDateTime = createdAt,
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

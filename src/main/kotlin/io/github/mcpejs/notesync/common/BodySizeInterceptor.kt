@@ -19,6 +19,7 @@ class BodySizeInterceptor : HandlerInterceptor {
         response: HttpServletResponse,
         handler: Any,
     ): Boolean {
+        if (request.method !in setOf("POST", "PUT", "PATCH")) return true
         val length = request.contentLengthLong
         if (length < 0) throw LengthRequiredException()
         if (length > MAX_BODY_BYTES) throw BodyTooLargeException(length)

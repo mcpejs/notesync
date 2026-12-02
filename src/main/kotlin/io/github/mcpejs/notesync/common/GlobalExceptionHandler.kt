@@ -132,6 +132,12 @@ class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(ErrorResponse("INVALID_INPUT", "${e.propertyName ?: "값"}의 형식이 올바르지 않습니다."))
     }
 
+    @ExceptionHandler(InvalidQueryParamException::class)
+    fun handleInvalidQueryParam(e: InvalidQueryParamException): ResponseEntity<ErrorResponse> {
+        log.warn("Invalid query param : {}", e.message)
+        return ResponseEntity.badRequest().body(ErrorResponse("INVALID_INPUT", e.message ?: "요청 파라미터가 올바르지 않습니다"))
+    }
+
     @ExceptionHandler(Exception::class)
     fun handleUnexpected(e: Exception): ResponseEntity<ErrorResponse> {
         if(e is SpringErrorResponse){

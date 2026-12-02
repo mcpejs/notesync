@@ -157,8 +157,16 @@ Content-Type: application/json
 
 {"title": "토큰 없음"}
 
-### 문서 목록 -> 200
-GET http://localhost:8080/documents
+### 문서 목록 (최근 수정순, 커서 페이징) -> 200
+GET http://localhost:8080/documents?size=20
+Authorization: Bearer {{token}}
+
+### 문서 목록 제목 검색 -> 200
+GET http://localhost:8080/documents?q=회의록&size=20
+Authorization: Bearer {{token}}
+
+### 문서 버전 히스토리 목록 (최신순, 커서 페이징) -> 200
+GET http://localhost:8080/documents/{{docId}}/versions?size=20
 Authorization: Bearer {{token}}
 
 ### 문서 목록: 토큰 없음 -> 401

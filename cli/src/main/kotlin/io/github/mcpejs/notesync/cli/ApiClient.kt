@@ -4,13 +4,22 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import tools.jackson.module.kotlin.readValue
 import java.net.URI
+import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.nio.charset.StandardCharsets
 import java.util.Locale
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class RemoteDocument(val id: Long, val title: String, val currentVersionId: Long?)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+private data class DocumentPageBody(
+    val items: List<RemoteDocument>,
+    val nextCursor: String?,
+    val hasNext: Boolean,
+)
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 private data class VersionBody(val id: Long)
@@ -39,7 +48,22 @@ class ApiClient(private val baseUrl: String, private val token: String) {
     private val http = HttpClient.newHttpClient()
     private val json = jacksonObjectMapper()
 
-    fun listDocuments(): List<RemoteDocument> = json.readValue(expect200(send(get("/documents"))))
+    fun listDocuments(): List<RemoteDocument> {
+        val all = mutableListOf<RemoteDocument>()
+        var cursor: String? = null
+        while (true) {
+            val path = if (cursor == null) {
+                "/documents?size=100"
+            } else {
+                "/documents?size=100&cursor=${URLEncoder.encode(cursor, StandardCharsets.UTF_8)}"
+            }
+            val page = json.readValue<DocumentPageBody>(expect200(send(get(path))))
+            all.addAll(page.items)
+            if (!page.hasNext || page.nextCursor == null) break
+            cursor = page.nextCursor
+        }
+        return all
+    }
 
     fun getContent(documentId: Long, versionId: Long): String =
         json.readValue<ContentBody>(expect200(send(get("/documents/$documentId/versions/$versionId")))).content
