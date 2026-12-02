@@ -43,6 +43,7 @@ data class LoginResponse(
 class AuthController(
     private val userService: UserService,
     private val jwtProvider: JwtProvider,
+    private val demoService: DemoService,
 ) {
 
     @PostMapping("/signup")
@@ -53,6 +54,15 @@ class AuthController(
     @PostMapping("/login")
     fun login(@Valid @RequestBody request: LoginRequest): LoginResponse {
         val user = userService.login(request.email, request.password)
+        return LoginResponse(
+            accessToken = jwtProvider.createToken(user.id!!),
+            expiresIn = jwtProvider.expirationSeconds,
+        )
+    }
+
+    @PostMapping("/demo")
+    fun demoLogin(): LoginResponse {
+        val user = demoService.createDemoAccount()
         return LoginResponse(
             accessToken = jwtProvider.createToken(user.id!!),
             expiresIn = jwtProvider.expirationSeconds,

@@ -33,7 +33,7 @@ class DocumentService(
     private fun findOwnedForUpdate(documentId: Long, requesterId: Long): Document {
         userService.findByIdForUpdate(requesterId)
         val document=documentRepository.findByIdForUpdate(documentId) ?: throw DocumentNotFoundException(documentId)
-        if(document.user.id != requesterId){
+        if(document.user.id != requesterId || document.deletedAt != null){
             throw DocumentNotFoundException(documentId)
         }
         return document
@@ -63,14 +63,27 @@ class DocumentService(
     fun findById(documentId: Long, requesterId: Long): Document {
         val document = documentRepository.findByIdOrNull(documentId) ?: throw DocumentNotFoundException(documentId)
         val documentOwnerId = document.user.id
-        if(documentOwnerId != requesterId) throw DocumentNotFoundException(documentId)
+        if(documentOwnerId != requesterId || document.deletedAt != null) throw DocumentNotFoundException(documentId)
         return document
+    }
+
+    @Transactional
+    fun rename(documentId: Long, requesterId: Long, title: String): Document {
+        val document = findOwnedForUpdate(documentId, requesterId)
+        document.title = title.trim()
+        document.updatedAt = nowSeconds()
+        return document
+    }
+
+    @Transactional
+    fun delete(documentId: Long, requesterId: Long) {
+        val document = findOwnedForUpdate(documentId, requesterId)
+        document.deletedAt = nowSeconds()
     }
 
     fun findByUserId(userId: Long): List<Document> {
         userService.findById(userId)
-        val documents = documentRepository.findByUserId(userId)
-        return documents
+        return documentRepository.findByUserIdAndDeletedAtIsNull(userId)
     }
 
     @Transactional(readOnly = true)

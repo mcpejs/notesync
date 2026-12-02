@@ -14,9 +14,13 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.data.repository.findByIdOrNull
+import org.springframework.http.MediaType
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.patch
+import org.springframework.test.web.servlet.post
 import java.time.LocalDateTime
 import java.util.UUID
 
@@ -326,7 +330,7 @@ class DocumentQueryApiTest {
                 // Before: 문서 목록(1회) + 각 문서의 최신 버전 개별 조회(N회) = N + 1회
                 stats.clear()
                 val startBefore = System.nanoTime()
-                val docs = documentRepository.findByUserId(userId)
+                val docs = documentRepository.findByUserIdAndDeletedAtIsNull(userId)
                 val beforeItems = docs.map { doc ->
                     val ver = doc.currentVersionId?.let { documentVersionRepository.findByIdOrNull(it) }
                     DocumentSummary(doc.id!!, doc.title, doc.currentVersionId, ver?.num, doc.updatedAt)
@@ -354,6 +358,125 @@ class DocumentQueryApiTest {
             }
         } finally {
             stats.isStatisticsEnabled = prevEnabled
+        }
+    }
+
+    // ===== PATCH /documents/{id} 제목 수정 & DELETE /documents/{id} 소프트 삭제 =====
+
+    @Test
+    fun renameDocumentUpdatesTitleAndUpdatedAtAndRejectsInvalidOrOtherUser() {
+        val ownerId = newUserId()
+        val otherId = newUserId()
+        val past = LocalDateTime.of(2025, 1, 1, 0, 0, 0)
+        val doc = documentService.create(ownerId, "원래 제목", past)
+
+        mockMvc.patch("/documents/${doc.id}") {
+            header("Authorization", token(ownerId))
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"title": "  바뀐 제목  "}"""
+        }.andExpect {
+            status { isOk() }
+            jsonPath("$.title") { value("바뀐 제목") }
+        }
+
+        val reloaded = documentService.findById(doc.id!!, ownerId)
+        assertEquals("바뀐 제목", reloaded.title)
+        assertTrue(reloaded.updatedAt.isAfter(past))
+
+        // 빈 제목 / 101자 -> 400
+        mockMvc.patch("/documents/${doc.id}") {
+            header("Authorization", token(ownerId))
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"title": "   "}"""
+        }.andExpect { status { isBadRequest() } }
+
+        // 남의 문서 -> 404
+        mockMvc.patch("/documents/${doc.id}") {
+            header("Authorization", token(otherId))
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"title": "해킹"}"""
+        }.andExpect { status { isNotFound() } }
+    }
+
+    @Test
+    fun softDeleteHidesDocumentFromListGetVersionsAndSave() {
+        val ownerId = newUserId()
+        val otherId = newUserId()
+        val doc = documentService.create(ownerId, "지울 문서")
+        val v1 = save(doc.id!!, null, ownerId, "내용")
+
+        // 남의 문서 삭제 시도 -> 404
+        mockMvc.delete("/documents/${doc.id}") {
+            header("Authorization", token(otherId))
+        }.andExpect { status { isNotFound() } }
+
+        // 소유자 삭제 -> 204
+        mockMvc.delete("/documents/${doc.id}") {
+            header("Authorization", token(ownerId))
+        }.andExpect { status { isNoContent() } }
+
+        // 목록, 단건, 버전 목록, 버전 본문, 새 버전 저장, 재삭제 모두 차단
+        mockMvc.get("/documents") {
+            header("Authorization", token(ownerId))
+        }.andExpect {
+            status { isOk() }
+            jsonPath("$.items") { isEmpty() }
+        }
+
+        mockMvc.get("/documents/${doc.id}") {
+            header("Authorization", token(ownerId))
+        }.andExpect { status { isNotFound() } }
+
+        mockMvc.get("/documents/${doc.id}/versions") {
+            header("Authorization", token(ownerId))
+        }.andExpect { status { isNotFound() } }
+
+        mockMvc.get("/documents/${doc.id}/versions/${v1.id}") {
+            header("Authorization", token(ownerId))
+        }.andExpect { status { isNotFound() } }
+
+        mockMvc.post("/documents/${doc.id}/versions") {
+            header("Authorization", token(ownerId))
+            header("Idempotency-Key", UUID.randomUUID().toString())
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"baseVersionId": ${v1.id}, "content": "삭제 후 저장"}"""
+        }.andExpect { status { isNotFound() } }
+
+        mockMvc.delete("/documents/${doc.id}") {
+            header("Authorization", token(ownerId))
+        }.andExpect { status { isNotFound() } }
+    }
+
+    @Test
+    fun demoLoginCreatesIsolatedAccountWithSampleNotes() {
+        val res1 = mockMvc.post("/auth/demo")
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.accessToken") { exists() }
+            }.andReturn().response.contentAsString
+        val token1: String = JsonPath.read(res1, "$.accessToken")
+
+        val res2 = mockMvc.post("/auth/demo")
+            .andExpect { status { isOk() } }
+            .andReturn().response.contentAsString
+        val token2: String = JsonPath.read(res2, "$.accessToken")
+
+        val me1 = mockMvc.get("/users/me") {
+            header("Authorization", "Bearer $token1")
+        }.andExpect { status { isOk() } }.andReturn().response.contentAsString
+        val me2 = mockMvc.get("/users/me") {
+            header("Authorization", "Bearer $token2")
+        }.andExpect { status { isOk() } }.andReturn().response.contentAsString
+
+        val id1: Int = JsonPath.read(me1, "$.id")
+        val id2: Int = JsonPath.read(me2, "$.id")
+        assertTrue(id1 != id2)
+
+        mockMvc.get("/documents") {
+            header("Authorization", "Bearer $token1")
+        }.andExpect {
+            status { isOk() }
+            jsonPath("$.items.length()") { value(3) }
         }
     }
 }

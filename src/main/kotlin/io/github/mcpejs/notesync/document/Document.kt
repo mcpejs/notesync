@@ -9,7 +9,7 @@ import java.time.temporal.ChronoUnit
 @Entity
 @Table(name = "documents")
 class Document(
-    val title: String,
+    var title: String,
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id")
@@ -25,6 +25,8 @@ class Document(
 
     @Column(nullable = false)
     var updatedAt: LocalDateTime = createdAt,
+
+    var deletedAt: LocalDateTime? = null,
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

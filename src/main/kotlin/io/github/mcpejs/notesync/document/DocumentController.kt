@@ -2,6 +2,7 @@ package io.github.mcpejs.notesync.document
 
 import io.github.mcpejs.notesync.common.CursorPageResponse
 import jakarta.validation.Valid
+import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Size
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
@@ -11,6 +12,12 @@ import java.util.UUID
 data class CreateDocumentRequest(
     @Size(max = 100, message = "제목은 100자 이하여야 합니다")
     val title: String? = null,
+)
+
+data class UpdateDocumentRequest(
+    @NotBlank(message = "제목은 비어 있을 수 없습니다")
+    @Size(max = 100, message = "제목은 100자 이하여야 합니다")
+    val title: String,
 )
 
 data class DocumentResponse(
@@ -67,6 +74,20 @@ class DocumentController(
         @PathVariable id: Long,
         @RequestAttribute userId: Long,
     ): DocumentResponse = DocumentResponse.from(documentService.findById(id, userId))
+
+    @PatchMapping("/{id}")
+    fun rename(
+        @PathVariable id: Long,
+        @Valid @RequestBody request: UpdateDocumentRequest,
+        @RequestAttribute userId: Long,
+    ): DocumentResponse = DocumentResponse.from(documentService.rename(id, userId, request.title))
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun delete(
+        @PathVariable id: Long,
+        @RequestAttribute userId: Long,
+    ) = documentService.delete(id, userId)
 
     @GetMapping
     fun list(

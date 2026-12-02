@@ -16,7 +16,7 @@ data class DocumentSummary(
 )
 
 interface DocumentRepository : JpaRepository<Document, Long> {
-    fun findByUserId(userId: Long): List<Document>
+    fun findByUserIdAndDeletedAtIsNull(userId: Long): List<Document>
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select d from Document d where d.id = :id")
@@ -30,6 +30,7 @@ interface DocumentRepository : JpaRepository<Document, Long> {
         from Document d
         left join DocumentVersion v on d.currentVersionId = v.id
         where d.user.id = :userId
+          and d.deletedAt is null
         order by d.updatedAt desc, d.id desc
         """
     )
@@ -43,6 +44,7 @@ interface DocumentRepository : JpaRepository<Document, Long> {
         from Document d
         left join DocumentVersion v on d.currentVersionId = v.id
         where d.user.id = :userId
+          and d.deletedAt is null
           and (d.updatedAt < :cursorUpdatedAt or (d.updatedAt = :cursorUpdatedAt and d.id < :cursorId))
         order by d.updatedAt desc, d.id desc
         """
@@ -62,6 +64,7 @@ interface DocumentRepository : JpaRepository<Document, Long> {
         from Document d
         left join DocumentVersion v on d.currentVersionId = v.id
         where d.user.id = :userId
+          and d.deletedAt is null
           and d.title like :pattern escape '\'
         order by d.updatedAt desc, d.id desc
         """
@@ -76,6 +79,7 @@ interface DocumentRepository : JpaRepository<Document, Long> {
         from Document d
         left join DocumentVersion v on d.currentVersionId = v.id
         where d.user.id = :userId
+          and d.deletedAt is null
           and d.title like :pattern escape '\'
           and (d.updatedAt < :cursorUpdatedAt or (d.updatedAt = :cursorUpdatedAt and d.id < :cursorId))
         order by d.updatedAt desc, d.id desc

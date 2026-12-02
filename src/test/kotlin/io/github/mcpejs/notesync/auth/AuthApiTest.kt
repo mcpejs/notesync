@@ -80,4 +80,14 @@ class AuthApiTest {
                 jsonPath("$.status") { value("UP") }
             }
     }
+
+    @Test
+    fun openApiDocsAreAccessibleWithoutToken() {
+        mockMvc.get("/v3/api-docs")
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.info.title") { value("notesync API") }
+                jsonPath("$.paths['/documents']") { exists() }
+            }
+    }
 }
