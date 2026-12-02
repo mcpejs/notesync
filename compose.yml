@@ -1,6 +1,7 @@
 services:
   db:
     image: mysql:8.0
+    mem_limit: 1g
     environment:
       TZ: Asia/Seoul
       MYSQL_DATABASE: notesync
@@ -21,6 +22,7 @@ services:
 
   app:
     build: .
+    mem_limit: 1g
     depends_on:
       db:
         condition: service_healthy
