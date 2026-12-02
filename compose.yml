@@ -2,6 +2,7 @@ services:
   db:
     image: mysql:8.0
     environment:
+      TZ: Asia/Seoul
       MYSQL_DATABASE: notesync
       MYSQL_USER: notesync_app
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?.env에 MYSQL_ROOT_PASSWORD가 필요합니다}
@@ -23,13 +24,15 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    # .env에서 앱에 필요한 두 값만 받는다 (root 비밀번호는 넘기지 않는다)
+    # .env에서 앱에 필요한 값만 받는다 (root 비밀번호는 넘기지 않는다)
     environment:
+      TZ: Asia/Seoul
       SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/notesync
       DB_PASSWORD: ${DB_PASSWORD:?.env에 DB_PASSWORD가 필요합니다}
       JWT_SECRET: ${JWT_SECRET:?.env에 JWT_SECRET이 필요합니다}
+      HIKARI_MAX_POOL_SIZE: ${HIKARI_MAX_POOL_SIZE:-20}
     ports:
-      # 서버 밖에는 열지 않는다. 접속은 SSH 터널로
+      # 서버 밖에는 열지 않는다. Nginx 리버스 프록시 또는 SSH 터널로만 접속
       - "127.0.0.1:8080:8080"
     restart: unless-stopped
 
