@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>notesync | 마크다운 노트 동기화</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main-content">본문으로 건너뛰기</a>
+
+  <!-- 로그인 / 데모 진입 화면 -->
+  <div id="auth-view" class="auth-shell">
+    <section class="auth-card" aria-labelledby="auth-heading">
+      <header class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4.5 3.5h8l3 3v10a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1v-12a1 1 0 0 1 1-1Z" />
+            <path d="M12.5 3.5v3h3" />
+            <path d="M7 10.5h6M7 13.5h4" />
+          </svg>
+        </div>
+        <div>
+          <h1 id="auth-heading">notesync</h1>
+          <p class="subtitle">동시 수정 충돌 사본 보존과 불변 버전 히스토리를 지원하는 마크다운 노트</p>
+        </div>
+      </header>
+
+      <section class="demo-box" aria-label="체험 시작">
+        <button id="demo-btn" class="btn btn-primary btn-lg" type="button">
+          임시 계정으로 바로 체험하기
+        </button>
+        <p class="hint">격리된 체험 계정과 샘플 노트 3개를 만들어 바로 편집해 볼 수 있습니다.</p>
+      </section>
+
+      <div class="divider" role="separator"><span>또는 계정으로 로그인</span></div>
+
+      <div class="tabs" role="tablist" aria-label="인증 방식">
+        <button id="tab-login" class="tab active" type="button" role="tab" aria-selected="true">로그인</button>
+        <button id="tab-signup" class="tab" type="button" role="tab" aria-selected="false">회원가입</button>
+      </div>
+
+      <form id="auth-form" class="auth-form" novalidate>
+        <div id="name-field" class="field hidden">
+          <label for="auth-name">이름 <span class="label-meta">20자 이하</span></label>
+          <input id="auth-name" type="text" maxlength="20" autocomplete="name" placeholder="홍길동" />
+        </div>
+        <div class="field">
+          <label for="auth-email">이메일</label>
+          <input id="auth-email" type="email" required autocomplete="email" placeholder="user@example.com" />
+        </div>
+        <div class="field">
+          <label for="auth-password">비밀번호 <span class="label-meta">8자 이상</span></label>
+          <input id="auth-password" type="password" required minlength="8" maxlength="72" autocomplete="current-password" placeholder="8자 이상 입력" />
+        </div>
+        <button id="auth-submit" class="btn btn-secondary btn-lg" type="submit">로그인</button>
+      </form>
+
+      <div id="auth-error" class="alert alert-error hidden" role="alert" aria-live="assertive"></div>
+
+      <footer class="auth-footer">
+        <a href="/swagger-ui/index.html" target="_blank" rel="noopener">Swagger UI</a>
+        <span aria-hidden="true">/</span>
+        <a href="https://github.com/mcpejs/notesync" target="_blank" rel="noopener">GitHub 저장소</a>
+      </footer>
+    </section>
+  </div>
+
+  <!-- 메인 앱 화면 -->
+  <div id="app-view" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="logo">notesync</span>
+        <span class="topbar-sep" aria-hidden="true">/</span>
+        <span id="user-badge" class="user-badge"></span>
+      </div>
+      <nav class="topbar-right" aria-label="상단 메뉴">
+        <a class="btn btn-ghost btn-sm" href="/swagger-ui/index.html" target="_blank" rel="noopener">Swagger UI</a>
+        <button id="logout-btn" class="btn btn-ghost btn-sm" type="button">로그아웃</button>
+      </nav>
+    </header>
+
+    <div class="workspace">
+      <!-- 왼쪽: 노트 목록 & 검색 -->
+      <aside class="sidebar" aria-label="노트 목록">
+        <div class="sidebar-top">
+          <div class="search-wrap">
+            <label for="search-input" class="sr-only">노트 제목 검색</label>
+            <svg class="search-icon" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="9" cy="9" r="5.5" />
+              <path d="m13.5 13.5 3 3" />
+            </svg>
+            <input id="search-input" type="search" placeholder="제목 검색" />
+          </div>
+          <button id="new-doc-btn" class="btn btn-primary btn-sm" type="button">
+            <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M10 4.5v11M4.5 10h11" />
+            </svg>
+            <span>새 노트</span>
+          </button>
+        </div>
+
+        <div class="pane-label">
+          <span>노트</span>
+          <span id="doc-count" class="pane-count"></span>
+        </div>
+
+        <ul id="doc-list" class="doc-list" aria-label="저장된 노트 목록"></ul>
+        <button id="load-more-docs" class="btn btn-ghost btn-sm full-width hidden" type="button">노트 더 보기</button>
+      </aside>
+
+      <!-- 가운데: 에디터 -->
+      <main id="main-content" class="editor-pane">
+        <div id="empty-state" class="empty-state">
+          <p class="empty-title">선택된 노트가 없습니다</p>
+          <p class="empty-desc">왼쪽 목록에서 노트를 열거나 새 노트를 만들어 시작하세요.</p>
+          <button id="empty-new-btn" class="btn btn-primary btn-sm" type="button">새 노트 만들기</button>
+        </div>
+
+        <div id="editor-container" class="editor-container hidden">
+          <div class="editor-toolbar">
+            <div class="title-group">
+              <label for="doc-title-input" class="sr-only">문서 제목</label>
+              <input id="doc-title-input" class="title-input" type="text" maxlength="100" placeholder="문서 제목" />
+              <button id="rename-btn" class="btn btn-ghost btn-sm" type="button">제목 저장</button>
+            </div>
+
+            <div class="editor-actions">
+              <button id="toggle-preview-btn" class="btn btn-ghost btn-sm" type="button" aria-pressed="false">미리보기</button>
+              <button id="conflict-demo-btn" class="btn btn-warn btn-sm" type="button" title="다른 기기가 먼저 저장한 상황을 만들어 409 충돌 사본 생성을 시연합니다">충돌 시연</button>
+              <button id="save-btn" class="btn btn-primary btn-sm" type="button" title="저장 (Ctrl+S)">
+                <span>저장</span>
+                <kbd class="kbd">Ctrl+S</kbd>
+              </button>
+              <button id="delete-btn" class="btn btn-danger btn-sm" type="button">삭제</button>
+            </div>
+          </div>
+
+          <div class="meta-bar">
+            <div class="meta-left">
+              <span id="doc-meta" class="mono"></span>
+              <span id="dirty-indicator" class="dirty-indicator hidden">저장되지 않은 변경</span>
+            </div>
+            <span id="status-msg" class="status-msg" role="status" aria-live="polite"></span>
+          </div>
+
+          <!-- 충돌 비교 배너 -->
+          <section id="conflict-panel" class="conflict-panel hidden" aria-label="버전 충돌 비교">
+            <div class="conflict-header">
+              <div class="conflict-title-wrap">
+                <span class="conflict-code mono">409 VERSION_CONFLICT</span>
+                <strong>충돌 사본이 별도 문서로 보존되었습니다</strong>
+              </div>
+              <div class="conflict-header-actions">
+                <button id="open-copy-btn" class="btn btn-warn btn-sm" type="button">충돌 사본 열기</button>
+                <button id="close-conflict-btn" class="btn btn-ghost btn-sm" type="button">닫기</button>
+              </div>
+            </div>
+            <p class="conflict-desc">
+              다른 기기가 먼저 새 버전을 저장했습니다. 덮어쓰지 않고 내 수정을 새 노트로 분리했고, 에디터는 서버 최신본으로 맞췄습니다.
+            </p>
+            <div class="conflict-diff">
+              <div class="diff-col">
+                <div class="diff-label">서버 최신 원본</div>
+                <pre id="diff-server"></pre>
+              </div>
+              <div class="diff-col">
+                <div class="diff-label" id="diff-copy-label">내 수정 (충돌 사본)</div>
+                <pre id="diff-copy"></pre>
+              </div>
+            </div>
+          </section>
+
+          <div class="editor-sheet">
+            <label for="editor-textarea" class="sr-only">마크다운 본문</label>
+            <textarea id="editor-textarea" class="editor-textarea" placeholder="마크다운으로 내용을 작성하세요..."></textarea>
+            <article id="editor-preview" class="editor-preview hidden"></article>
+          </div>
+        </div>
+      </main>
+
+      <!-- 오른쪽: 버전 히스토리 -->
+      <aside class="history-pane" aria-label="버전 히스토리">
+        <div class="pane-label">
+          <span>버전 히스토리</span>
+          <span id="version-count" class="pane-count"></span>
+        </div>
+
+        <ul id="version-list" class="version-list" aria-label="저장된 버전 목록"></ul>
+        <button id="load-more-versions" class="btn btn-ghost btn-sm full-width hidden" type="button">이전 버전 더 보기</button>
+
+        <section id="version-preview-box" class="version-preview-box hidden" aria-label="선택한 버전 미리보기">
+          <div class="version-preview-head">
+            <span id="version-preview-title" class="mono"></span>
+            <button id="restore-version-btn" class="btn btn-primary btn-sm" type="button">이 버전으로 복원</button>
+          </div>
+          <pre id="version-preview-content"></pre>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
