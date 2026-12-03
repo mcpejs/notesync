@@ -215,25 +215,41 @@ function renderDocList() {
   $("load-more-docs").classList.toggle("hidden", !state.docsHasNext);
 }
 
+let selectSeq = 0;
+
 async function selectDocument(docId) {
+  const seq = ++selectSeq;
   resetDeleteConfirm();
-  const res = await api(`/documents/${docId}`);
-  if (!res.ok) return;
-  state.selectedDoc = res.data;
+  const cached = state.docs.find((d) => d.id === docId) || null;
+  const cachedVerId = cached ? cached.currentVersionId : null;
+
+  const [docRes, versionsRes, cachedContentRes] = await Promise.all([
+    api(`/documents/${docId}`),
+    api(`/documents/${docId}/versions?size=20`),
+    cachedVerId ? api(`/documents/${docId}/versions/${cachedVerId}`) : Promise.resolve(null),
+  ]);
+  if (seq !== selectSeq || !docRes.ok) return;
+
+  state.selectedDoc = docRes.data;
   state.selectedVersion = null;
   $("empty-state").classList.add("hidden");
   $("editor-container").classList.remove("hidden");
   $("conflict-panel").classList.add("hidden");
   $("version-preview-box").classList.add("hidden");
 
-  $("doc-title-input").value = res.data.title;
-  $("doc-meta").textContent = `#${res.data.id} | ${fmtTime(res.data.updatedAt)}`;
+  $("doc-title-input").value = docRes.data.title;
+  $("doc-meta").textContent = `#${docRes.data.id} | ${fmtTime(docRes.data.updatedAt)}`;
   setStatus("");
 
   let content = "";
-  if (res.data.currentVersionId) {
-    const contentRes = await api(`/documents/${docId}/versions/${res.data.currentVersionId}`);
-    content = contentRes.ok ? contentRes.data.content : "";
+  if (docRes.data.currentVersionId) {
+    if (cachedContentRes && docRes.data.currentVersionId === cachedVerId) {
+      content = cachedContentRes.ok ? cachedContentRes.data.content : "";
+    } else {
+      const contentRes = await api(`/documents/${docId}/versions/${docRes.data.currentVersionId}`);
+      if (seq !== selectSeq) return;
+      content = contentRes.ok ? contentRes.data.content : "";
+    }
   }
   state.savedContent = content;
   $("editor-textarea").value = content;
@@ -243,7 +259,13 @@ async function selectDocument(docId) {
     $("editor-preview").innerHTML = renderMarkdown(content);
   }
   renderDocList();
-  await loadVersions(true);
+
+  if (versionsRes.ok) {
+    state.versions = versionsRes.data.items;
+    state.versionsNextCursor = versionsRes.data.nextCursor;
+    state.versionsHasNext = versionsRes.data.hasNext;
+    renderVersionList();
+  }
 }
 
 async function loadVersions(reset = true) {
@@ -318,8 +340,7 @@ async function saveCurrentDocument(contentOverride = null, baseOverride = undefi
     updateDirtyState();
     $("doc-meta").textContent = `#${docId} | ${fmtTime(res.data.createdAt)}`;
     setStatus(`v${res.data.num} 저장됨`);
-    await loadDocuments(true);
-    await loadVersions(true);
+    await Promise.all([loadDocuments(true), loadVersions(true)]);
     return res;
   }
 
